@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plant Disease Detection</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f4f1;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            max-width: 550px;
+            width: 100%;
+            text-align: center;
+        }
+        h2 { color: #2e7d32; margin-top: 0; }
+        .form-group { margin: 25px 0; }
+        
+        .btn-container {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        button {
+            background-color: #4caf50;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            width: 100%;
+            font-weight: bold;
+            transition: background-color 0.3s ease;
+        }
+        button:hover { background-color: #45a049; }
+        button:disabled { background-color: #a5d6a7; cursor: not-allowed; }
+        
+        .secondary-btn {
+            background-color: #0288d1;
+        }
+        .secondary-btn:hover { background-color: #01579b; }
+
+        #camera-container {
+            display: none;
+            margin-top: 15px;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 2px solid #0288d1;
+        }
+        video {
+            width: 100%;
+            height: auto;
+            display: block;
+            background: #000;
+        }
+
+        #preview {
+            max-width: 100%;
+            height: 200px;
+            margin-top: 15px;
+            border-radius: 8px;
+            display: none;
+            object-fit: cover;
+            border: 2px solid #e0e0e0;
+        }
+        
+        #result-box {
+            margin-top: 30px;
+            padding: 20px;
+            border-radius: 8px;
+            background-color: #e8f5e9;
+            border: 1px solid #c8e6c9;
+            display: none;
+            text-align: left;
+            animation: fadeIn 0.5s ease;
+        }
+        .result-item { margin: 10px 0; font-size: 16px; color: #1b5e20; }
+        
+        .medicine-highlight {
+            background-color: #e3f2fd;
+            border-left: 5px solid #2196f3;
+            padding: 12px;
+            margin-top: 12px;
+            border-radius: 4px;
+            color: #0d47a1;
+        }
+        
+        .treatment-highlight {
+            background-color: #fff8e1;
+            border-left: 5px solid #ffb300;
+            padding: 12px;
+            margin-top: 12px;
+            border-radius: 4px;
+            color: #ff6f00;
+        }
+
+        #error-box {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 6px;
+            background-color: #ffebee;
+            border: 1px solid #ffcdd2;
+            color: #c62828;
+            display: none;
+            text-align: left;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Crop Disease Diagnosis System</h2>
+    <p>Leaf ki image upload karein ya live camera se click karein.</p>
+    
+    <div class="form-group">
+        <input type="file" id="imageFile" accept="image/*" onchange="previewImage(event)">
+    </div>
+
+    <div class="btn-container">
+        <button type="button" class="secondary-btn" id="startCamBtn" onclick="startCamera()">📷 Open Live Camera</button>
+        <button type="button" class="secondary-btn" id="captureBtn" onclick="captureSnapshot()" style="display: none; background-color: #e65100;">📸 Capture Photo</button>
+    </div>
+
+    <div id="camera-container">
+        <video id="webcam" autoplay playsinline></video>
+    </div>
+
+    <div>
+        <img id="preview" alt="Selected Image Preview">
+    </div>
+
+    <button type="button" style="margin-top: 15px;" id="submitBtn" onclick="sendToModel()">Analyze Image</button>
+
+    <div id="error-box"></div>
+
+    <div id="result-box">
+        <div class="result-item"><strong>Detected Condition:</strong> <span id="resClass"></span></div>
+        <div class="result-item"><strong>Model Confidence:</strong> <span id="resConf"></span></div>
+        
+        <div class="medicine-highlight">
+            <strong>💊 Recommended Medicine/Spray:</strong> 
+            <div id="resMedicine" style="margin-top: 5px; font-weight: 500;"></div>
+        </div>
+        
+        <div class="treatment-highlight">
+            <strong>🌿 Agricultural Expert Advice (Ilaaj):</strong> 
+            <div id="resTreatment" style="margin-top: 5px; font-weight: 500;"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let streamRef = null;
+    let capturedBlob = null;
+
+    function previewImage(event) {
+        stopCamera();
+        let reader = new FileReader();
+        resetUI();
+
+        let file = event.target.files[0];
+        if (file) {
+            capturedBlob = file;
+            reader.onload = function() {
+                let output = document.getElementById('preview');
+                output.src = reader.result;
+                output.style.display = 'inline-block';
+            };
+            reader.readAsDataURL(file);
+        }
+    }
+
+    async function startCamera() {
+        resetUI();
+        document.getElementById('imageFile').value = "";
+        
+        try {
+            streamRef = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+            let video = document.getElementById('webcam');
+            video.srcObject = streamRef;
+            document.getElementById('camera-container').style.display = 'block';
+            document.getElementById('captureBtn').style.display = 'inline-block';
+            document.getElementById('startCamBtn').innerText = "🔄 Reset Camera";
+        } catch (err) {
+            alert("Camera access nahi mil saka! Kindly permissions check karein.");
+        }
+    }
+
+    // Fixed Capture Snapshot Function
+    function captureSnapshot() {
+        let video = document.getElementById('webcam');
+        let preview = document.getElementById('preview');
+        
+        if (!streamRef) {
+            alert("Camera active nahi hai!");
+            return;
+        }
+
+        let canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth || 640;
+        canvas.height = video.videoHeight || 480;
+        
+        let ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        
+        // Fixed: preview image source layout corrected
+        let dataURL = canvas.toDataURL('image/jpeg');
+        preview.src = dataURL;
+        preview.style.display = 'inline-block';
+
+        canvas.toBlob(function(blob) {
+            if (blob) {
+                capturedBlob = new File([blob], "captured_leaf.jpg", { type: "image/jpeg" });
+                console.log("Snapshot successfully captured as standard file blob.");
+            } else {
+                console.error("Blob creation failed.");
+            }
+        }, 'image/jpeg');
+
+        stopCamera();
+    }
+
+    function stopCamera() {
+        if (streamRef) {
+            streamRef.getTracks().forEach(track => track.stop());
+            streamRef = null;
+        }
+        document.getElementById('camera-container').style.display = 'none';
+        document.getElementById('captureBtn').style.display = 'none';
+        document.getElementById('startCamBtn').innerText = "📷 Open Live Camera";
+    }
+
+    function resetUI() {
+        document.getElementById('result-box').style.display = 'none';
+        document.getElementById('error-box').style.display = 'none';
+        document.getElementById('preview').style.display = 'none';
+        capturedBlob = null;
+    }
+
+    async function sendToModel() {
+        let submitBtn = document.getElementById('submitBtn');
+        let resultBox = document.getElementById('result-box');
+        let errorBox = document.getElementById('error-box');
+        
+        if (!capturedBlob) {
+            alert("Kindly pehle koi photo select karein ya camera se click karein!");
+            return;
+        }
+
+        resultBox.style.display = 'none';
+        errorBox.style.display = 'none';
+        submitBtn.disabled = true;
+        submitBtn.innerText = "Analyzing Image... Please Wait...";
+
+        let formData = new FormData();
+        formData.append('file', capturedBlob);
+
+        try {
+            let response = await fetch('/predict', {
+                method: 'POST',
+                body: formData
+            });
+
+            let data = await response.json();
+
+            if(data.error) {
+                errorBox.innerText = "Error: " + data.error;
+                errorBox.style.display = 'block';
+            } else {
+                document.getElementById('resClass').innerText = data.class;
+                document.getElementById('resConf').innerText = data.confidence;
+                document.getElementById('resMedicine').innerText = data.medicine;
+                document.getElementById('resTreatment').innerText = data.treatment;
+                resultBox.style.display = 'block';
+            }
+        } catch (err) {
+            errorBox.innerText = "Server se connect nahi ho saka. Kindly check karein ke Flask app chal rahi hai?";
+            errorBox.style.display = 'block';
+        } finally {
+            submitBtn.disabled = false;
+            submitBtn.innerText = "Analyze Image";
+        }
+    }
+</script>
+</body>
+</html>
