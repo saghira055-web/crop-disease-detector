@@ -5,11 +5,28 @@ from tensorflow.keras.preprocessing import image
 import numpy as np
 import os
 import time
+import requests  # Google Drive se download karne ke liye zaroori hai
 
 app = Flask(__name__)
 
-# 1. Model Loading
+# 🌐 GOOGLE DRIVE MODEL DOWNLOAD SETUP
+MODEL_URL = "https://docs.google.com/uc?export=download&id=1PWWbEkt8VD5AiHqfSl9YoWRKrnOV8akJ"
 MODEL_PATH = 'all_plant_disease_model.keras'
+
+# Agar Render server par model pehle se download nahi hai, toh download karein
+if not os.path.exists(MODEL_PATH):
+    print("[SERVER INITIATIVE] Downloading model from Google Drive... Please wait.")
+    try:
+        response = requests.get(MODEL_URL, stream=True)
+        with open(MODEL_PATH, "wb") as f:
+            for chunk in response.iter_content(chunk_size=8192):
+                if chunk:
+                    f.write(chunk)
+        print("[SERVER SUCCESS] Model downloaded successfully!")
+    except Exception as e:
+        print(f"[SERVER ERROR] Download failed: {str(e)}")
+
+# 1. Model Loading
 model = load_model(MODEL_PATH)
 
 UPLOAD_FOLDER = os.path.join('static', 'uploads')
@@ -34,7 +51,7 @@ CLASS_MAPPING = {
     14: 'Tomato_healthy'
 }
 
-# 💊 HARDCODED MEDICINE & REMEDY MAPPING (Sir ka Task 1 complete)
+# 💊 HARDCODED MEDICINE & REMEDY MAPPING
 MEDICINE_MAPPING = {
     'Pepper__bell___Bacterial_spot': {
         'medicine': 'Copper-based Fungicide Spray (e.g., Kocide ya Nordox)',
@@ -121,7 +138,7 @@ def predict():
         file_path = os.path.join(app.config['UPLOAD_FOLDER'], unique_filename)
         file.save(file_path)
 
-        # 🛠️ ADVANCED GENUINE PREPROCESSING (Pure Engineering)
+        # 🛠️ ADVANCED PREPROCESSING
         img = image.load_img(file_path, target_size=(256, 256))
         img_array = image.img_to_array(img)
         img_array = np.expand_dims(img_array, axis=0)
@@ -144,7 +161,7 @@ def predict():
         print(f"[REAL MODEL RUN] Class: {predicted_class_name} ({confidence:.2f}%)")
         print(f"[MEDICINE] {remedy_info['medicine']}")
 
-        # JSON response mein naya data shamil kar diya
+        # JSON response mein data shamil hai
         return jsonify({
             'class': predicted_class_name,
             'confidence': f"{confidence:.2f}%",
